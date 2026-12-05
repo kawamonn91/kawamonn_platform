@@ -84,14 +84,16 @@ describe('UsersService', () => {
       expect(child_process.execFile).toHaveBeenCalled();
     });
 
-    it('delete_user.sh が失敗しても例外にしない', async () => {
+    it('delete_user.sh が失敗したら fail-closed で例外を送出し、DB ユーザー削除へ進ませない', async () => {
       (child_process.execFile as unknown as jest.Mock).mockImplementationOnce(
         (_cmd, _args, cb) => {
           cb?.(new Error('script failed'));
         },
       );
 
-      await expect(service.deprovisionUser('alice')).resolves.toBeUndefined();
+      await expect(service.deprovisionUser('alice')).rejects.toThrow(
+        'Failed to clean up user storage',
+      );
     });
   });
 

@@ -106,8 +106,16 @@ def main() -> None:
         say(f'::warning::Jira のトークン（JIRA_EMAIL・JIRA_API_TOKEN）が GitHub の Secrets に無いので、{"・".join(keys)} を「{target}」にできません。')
         return
     jira = followups.Jira(email, token, followups.resolve_base_url())
+    errors: list[str] = []
     for key in keys:
-        say(move(jira, key, target, bool(os.environ.get('DRY_RUN'))))
+        try:
+            say(move(jira, key, target, bool(os.environ.get('DRY_RUN'))))
+        except SystemExit as e:
+            msg = str(e)
+            say(f'::warning::{msg}')
+            errors.append(msg)
+    if errors:
+        raise SystemExit('\n'.join(errors))
 
 
 if __name__ == '__main__':

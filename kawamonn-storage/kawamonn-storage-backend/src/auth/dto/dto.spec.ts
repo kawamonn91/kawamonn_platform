@@ -71,7 +71,7 @@ describe('RegisterDto', () => {
     expect(errors.some((e) => e.property === 'display_name')).toBe(true);
   });
 
-  it.each(['..', '.', '.hidden', '-rf', 'a'.repeat(33)])(
+  it.each(['..', '.', '.hidden', '-rf', '0', '12345', 'a'.repeat(33)])(
     'rejects a display_name that cannot safely be a folder name: %j',
     async (display_name) => {
       const errors = await validate(

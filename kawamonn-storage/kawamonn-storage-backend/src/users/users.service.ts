@@ -1,8 +1,14 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { User, Prisma, OtpPurpose } from '@prisma/client';
 import { execFile } from 'child_process';
+import * as path from 'path';
 import { promisify } from 'util';
 import { SshService } from '../ssh/ssh.service';
 import { hashPassword, verifyPassword } from '../common/password';
@@ -15,11 +21,12 @@ import {
 const execFileAsync = promisify(execFile);
 
 /**
- * 利用者フォルダを保管して消すスクリプト。root で実行するので sudo の許可が要る(本番の pi は全権を持つ)。
- * sudo には絶対パスで渡す
+ * 利用者フォルダを保管して消すスクリプト。環境変数 DELETE_USER_SCRIPT で上書き可能。
+ * sudo には絶対パスで渡す。
  */
 export const DELETE_USER_SCRIPT =
-  '/home/pi/hdd/ssh/kawamonn-storage/kawamonn-storage-backend/scripts/delete_user.sh';
+  process.env.DELETE_USER_SCRIPT ||
+  path.resolve(__dirname, '..', '..', 'scripts', 'delete_user.sh');
 
 @Injectable()
 export class UsersService {
@@ -58,6 +65,10 @@ export class UsersService {
     } catch (e) {
       this.logger.error(
         `User storage cleanup failed for ${account_name}: ${(e as Error).message}`,
+      );
+      // ストレージ削除に失敗したまま DB の User 行を消すと、同名再登録で旧ファイルを引き継ぐため fail-closed で中断する
+      throw new InternalServerErrorException(
+        'Failed to clean up user storage; account deletion aborted.',
       );
     }
   }
@@ -115,6 +126,11 @@ export class UsersService {
   async deleteAccount(userId: string): Promise<void> {
     const user = await this.findOne({ id: userId });
     if (!user) throw new BadRequestException('User not found');
+    if (user.role === 'admin') {
+      throw new BadRequestException(
+        'Administrator accounts cannot self-delete.',
+      );
+    }
     await this.deprovisionUser(user.account_name, user.role);
     await this.prisma.user.delete({ where: { id: userId } });
   }

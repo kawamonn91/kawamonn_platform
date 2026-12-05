@@ -23,8 +23,11 @@ import { hashPassword, needsRehash, verifyPassword } from '../common/password';
 import { getPublicUrl } from '../common/site-config';
 import { generateOtpCode } from '../common/otp.util';
 
-/** 管理者ログインの確認コードの送り先。どの管理者のログインでも運営者に送る(運営者の決定) */
-const ADMIN_OTP_TO = 'kawamonn91@gmail.com';
+/** 管理者ログインの確認コードの送り先。環境変数 ADMIN_OTP_TO があればそこへ、無ければ管理者本人のメールへ送る */
+function resolveAdminOtpTo(fallbackEmail: string): string {
+  const configured = process.env.ADMIN_OTP_TO?.trim();
+  return configured || fallbackEmail;
+}
 
 @Injectable()
 export class AuthService {
@@ -236,7 +239,7 @@ export class AuthService {
 
     await this.mail.send({
       fromName: 'Kawamonn Security',
-      to: ADMIN_OTP_TO,
+      to: resolveAdminOtpTo(user.email),
       subject: 'Admin Login OTP',
       text: `An admin login attempt to ${user.account_name}. Verification code is: ${code}`,
     });
@@ -246,7 +249,7 @@ export class AuthService {
 
   async adminVerify(account_name: string, otp_code: string) {
     const user = await this.usersService.findByAccountName(account_name);
-    if (!user || user.role !== 'admin') {
+    if (!user || user.role !== 'admin' || user.status === 'deleted') {
       throw new UnauthorizedException('Access denied');
     }
 

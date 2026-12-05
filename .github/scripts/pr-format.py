@@ -17,7 +17,7 @@ MAX_SUMMARY = 3
 
 
 def split_sections(body: str) -> tuple[list[str], dict[str, list[str]]]:
-    body = re.sub(r'<!--.*?-->', '', body.replace('\r\n', '\n'), flags=re.S)
+    body = re.sub(r'<!--.*?-->', '', body.lstrip('\ufeff').replace('\r\n', '\n'), flags=re.S)
     order: list[str] = []
     lines: dict[str, list[str]] = {}
     cur = None
@@ -103,6 +103,7 @@ def self_test() -> None:
     cases = [
         ('良い形', f'{PROJECT}-12 画面を直す', good, []),
         ('CRLF でもよい', f'{PROJECT}-12 画面を直す', good.replace('\n', '\r\n'), []),
+        ('UTF-8 BOM 付きでもよい', f'{PROJECT}-12 画面を直す', '\ufeff' + good, []),
         ('チケット無し', '小さな直し', good.replace(f'- {url}', '- なし（誤字の直しだけ）'), []),
         ('フォローアップ行あり', f'{PROJECT}-12 画面を直す', good.replace('- なし', '- スマホ幅の余白を見直す'), []),
         ('ひな形のまま', 'x', template, ['Jira', '作業概要', '影響範囲', '確かめたこと', '新たに発生']),
