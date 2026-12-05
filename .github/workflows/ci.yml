@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - 'kawamonn-storage/**'
-      - '.github/workflows/ci.yml'
+      - '.github/**'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'kawamonn-storage/**'
-      - '.github/workflows/ci.yml'
+      - '.github/**'
 
 # 同じブランチで新しい push があったら、古い実行は取り消す
 concurrency:
@@ -133,6 +133,13 @@ jobs:
       # 実行されるシェルスクリプトの誤りを、warning 以上で検出する
       - name: ShellCheck
         run: shellcheck --version && git ls-files '*.sh' | xargs shellcheck -S warning
+
+      - name: PR 検証・Jira 連携スクリプトの自己テスト
+        working-directory: .
+        run: |
+          python3 .github/scripts/pr-format.py --self-test
+          python3 .github/scripts/followups.py --self-test
+          python3 .github/scripts/jira-status.py --self-test
 
       # 本番用 docker-compose.yml の構文と値の展開を検証する(秘密情報はダミー値)
       - name: Validate production docker-compose.yml

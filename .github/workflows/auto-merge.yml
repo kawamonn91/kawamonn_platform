@@ -1,9 +1,10 @@
-# CI が通った PR（下書きと fork を除く）を自動で main にマージする。
+# CI（build）と PR 本文の形（pr-format）の両方が通った PR（下書き・fork を除く）を自動で main にマージし、
+# Jira の改善リスト登録（followups）とステータス完了（jira-status）を行う。
 name: auto-merge
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, pr-format]
     types: [completed]
 
 permissions: {}
@@ -20,16 +21,26 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
     concurrency:
       group: auto-merge-${{ github.event.workflow_run.head_branch }}
     steps:
-      - name: CI が通った PR を自動マージする
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: build と pr-format が両方通っていれば自動マージし、Jira を更新する
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          JIRA_PARENT_EPIC: KC-8
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_ASSIGNEE_ID: ${{ secrets.JIRA_ASSIGNEE_ID }}
         run: |
           set -euo pipefail
           if [ -z "$PR" ]; then
@@ -45,8 +56,25 @@ jobs:
             echo "スキップ: state=$state draft=$draft base=$base head=$head (expected $HEAD_SHA)"
             exit 0
           fi
+
+          checks="$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/check-runs?per_page=100")"
+          for req in build pr-format; do
+            ok="$(jq -r --arg n "$req" '[.check_runs[] | select(.name == $n) | .conclusion] | last // ""' <<< "$checks")"
+            if [ "$ok" != "success" ]; then
+              echo "待機中: $req がまだ success ではありません（$ok）"
+              exit 0
+            fi
+          done
+
           if ! gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA"; then
             cur="$(gh pr view "$PR" --json state --jq '.state')"
-            [ "$cur" = "MERGED" ] && exit 0
+            if [ "$cur" = "MERGED" ]; then
+              echo "すでにマージ済みです"
+              exit 0
+            fi
             exit 1
           fi
+
+          # GITHUB_TOKEN による自動マージでは pull_request_target が発火しないため、ここで実行する
+          PR_NUMBER="$PR" python3 .github/scripts/followups.py || true
+          JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || true
