@@ -13,7 +13,7 @@ jobs:
   auto-merge:
     name: auto-merge
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target') &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
@@ -23,7 +23,8 @@ jobs:
       pull-requests: write
       checks: read
     concurrency:
-      group: auto-merge-${{ github.event.workflow_run.head_branch }}
+      group: auto-merge-${{ github.repository }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,47 +35,74 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EVENT_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
           JIRA_PARENT_EPIC: KC-8
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_ASSIGNEE_ID: ${{ secrets.JIRA_ASSIGNEE_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$PR" ]; then
-            PR="$(gh pr list --state open --head "$HEAD_BRANCH" --base main --json number --jq '.[0].number // empty')"
+          # pull_request_target 起点の workflow_run は head_branch=main・pull_requests=[] になるため、
+          # オープン中の非下書き・同一リポジトリ PR を候補として安全に確認する。
+          candidates=()
+          if [ "$RUN_EVENT" = "pull_request" ]; then
+            pr="$EVENT_PR"
+            if [ -z "$pr" ]; then
+              pr="$(gh pr list --state open --head "$HEAD_BRANCH" --base main --json number --jq '.[0].number // empty')"
+            fi
+            [ -n "$pr" ] && candidates+=("$pr")
+          else
+            while IFS= read -r n; do
+              [ -n "$n" ] && candidates+=("$n")
+            done < <(gh pr list --state open --base main --json number,isDraft,headRepository | jq -r --arg r "$GH_REPO" '.[] | select(.isDraft == false and (.headRepository.nameWithOwner // "") == $r) | .number')
           fi
-          [ -n "$PR" ] || { echo "対象のオープン PR が見つかりません"; exit 0; }
-          meta="$(gh pr view "$PR" --json state,isDraft,baseRefName,headRefOid)"
-          state="$(jq -r '.state' <<< "$meta")"
-          draft="$(jq -r '.isDraft' <<< "$meta")"
-          base="$(jq -r '.baseRefName' <<< "$meta")"
-          head="$(jq -r '.headRefOid' <<< "$meta")"
-          if [ "$state" != "OPEN" ] || [ "$draft" = "true" ] || [ "$base" != "main" ] || [ "$head" != "$HEAD_SHA" ]; then
-            echo "スキップ: state=$state draft=$draft base=$base head=$head (expected $HEAD_SHA)"
+
+          if [ "${#candidates[@]}" -eq 0 ]; then
+            echo "対象のオープン PR が見つかりません"
             exit 0
           fi
 
-          checks="$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/check-runs?per_page=100")"
-          for req in build pr-format; do
-            ok="$(jq -r --arg n "$req" '[.check_runs[] | select(.name == $n) | .conclusion] | last // ""' <<< "$checks")"
-            if [ "$ok" != "success" ]; then
-              echo "待機中: $req がまだ success ではありません（$ok）"
-              exit 0
+          for PR in "${candidates[@]}"; do
+            meta="$(gh pr view "$PR" --json state,isDraft,baseRefName,headRefOid,headRepository)"
+            state="$(jq -r '.state' <<< "$meta")"
+            draft="$(jq -r '.isDraft' <<< "$meta")"
+            base="$(jq -r '.baseRefName' <<< "$meta")"
+            head="$(jq -r '.headRefOid' <<< "$meta")"
+            head_repo="$(jq -r '.headRepository.nameWithOwner // ""' <<< "$meta")"
+            if [ "$state" != "OPEN" ] || [ "$draft" = "true" ] || [ "$base" != "main" ] || [ "$head_repo" != "$GH_REPO" ]; then
+              echo "PR #$PR スキップ: state=$state draft=$draft base=$base repo=$head_repo"
+              continue
             fi
+            if [ "$RUN_EVENT" = "pull_request" ] && [ "$head" != "$HEAD_SHA" ]; then
+              echo "PR #$PR スキップ: head=$head (expected $HEAD_SHA)"
+              continue
+            fi
+
+            checks="$(gh api "repos/$GH_REPO/commits/$head/check-runs?per_page=100")"
+            ready=true
+            for req in build pr-format; do
+              ok="$(jq -r --arg n "$req" '[.check_runs[] | select(.name == $n and .status == "completed")] | sort_by(.id) | last | .conclusion // ""' <<< "$checks")"
+              if [ "$ok" != "success" ]; then
+                echo "PR #$PR 待機中: $req がまだ success ではありません（$ok）"
+                ready=false
+                break
+              fi
+            done
+            [ "$ready" = "true" ] || continue
+
+            if ! gh pr merge "$PR" --merge --match-head-commit "$head"; then
+              cur="$(gh pr view "$PR" --json state --jq '.state')"
+              if [ "$cur" = "MERGED" ]; then
+                echo "PR #$PR はすでにマージ済みです"
+                continue
+              fi
+              exit 1
+            fi
+
+            # GITHUB_TOKEN による自動マージでは pull_request_target が発火しないため、ここで実行する
+            PR_NUMBER="$PR" python3 .github/scripts/followups.py || echo "::warning::PR #$PR の followups.py 実行でエラーが発生しました"
+            JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || echo "::warning::PR #$PR の jira-status.py 実行でエラーが発生しました"
           done
-
-          if ! gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA"; then
-            cur="$(gh pr view "$PR" --json state --jq '.state')"
-            if [ "$cur" = "MERGED" ]; then
-              echo "すでにマージ済みです"
-              exit 0
-            fi
-            exit 1
-          fi
-
-          # GITHUB_TOKEN による自動マージでは pull_request_target が発火しないため、ここで実行する
-          PR_NUMBER="$PR" python3 .github/scripts/followups.py || true
-          JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || true

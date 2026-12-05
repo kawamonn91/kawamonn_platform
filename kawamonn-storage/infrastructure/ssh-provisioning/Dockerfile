@@ -5,9 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Update and install dependencies
 RUN apt-get update && apt-get install -y \
-    openssh-server \
     acl \
-    sudo \
     curl \
     wget \
     dnsutils \
@@ -40,14 +38,9 @@ RUN wget https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-p
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Setup SSHd
-RUN mkdir /var/run/sshd
-
 # The entrypoint will set up the user dynamically
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
-EXPOSE 22
-
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["/usr/sbin/sshd", "-D"]
+CMD ["sleep", "infinity"]

@@ -79,6 +79,11 @@ describe('SshService', () => {
       expect(opts.Cmd).toEqual(['sleep', 'infinity']);
       expect(opts.HostConfig.Init).toBe(true);
       expect(opts.HostConfig.PidsLimit).toBe(256);
+      expect(opts.HostConfig.SecurityOpt).toEqual(['no-new-privileges:true']);
+      expect(opts.HostConfig.Tmpfs).toEqual({
+        '/tmp': 'rw,noexec,nosuid,nodev,size=128m',
+        '/var/tmp': 'rw,noexec,nosuid,nodev,size=64m',
+      });
       expect(opts.HostConfig.Binds).toEqual([
         expect.stringMatching(/\/users\/alice:\/home\/alice:rw$/),
       ]);
@@ -117,7 +122,7 @@ describe('SshService', () => {
       expect(docker.createContainer).not.toHaveBeenCalled();
     });
 
-    it.each(['..', '.', '-rf', 'a/b'])(
+    it.each(['..', '.', '-rf', 'a/b', '0', '12345'])(
       'パスにならない利用者名は通さない: %j',
       async (name) => {
         await expect(service.provisionContainer(name)).rejects.toThrow();
@@ -395,6 +400,27 @@ describe('SshService', () => {
       await expect(
         (service as any).waitForUser('c1', 'alice', 500),
       ).rejects.toThrow('did not become ready');
+    });
+  });
+
+  describe('createExecSession', () => {
+    it('数値ユーザー名の UID 誤認を防ぐため常に固定 UID/GID 70000:70000 で exec する', async () => {
+      const fakeStream = new EventEmitter();
+      const fakeExec = {
+        start: jest.fn().mockResolvedValue(fakeStream),
+        resize: jest.fn().mockResolvedValue(undefined),
+      };
+      const execFn = jest.fn().mockResolvedValue(fakeExec);
+      docker.getContainer.mockReturnValue({ exec: execFn });
+
+      await service.createExecSession('c1', 'alice', 80, 24);
+
+      expect(execFn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          User: '70000:70000',
+          WorkingDir: '/home/alice',
+        }),
+      );
     });
   });
 });

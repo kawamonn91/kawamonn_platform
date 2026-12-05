@@ -80,6 +80,11 @@ export class SshService {
           CpuQuota: CPU_LIMIT * 100000,
           CpuPeriod: 100000,
           PidsLimit: PIDS_LIMIT,
+          SecurityOpt: ['no-new-privileges:true'],
+          Tmpfs: {
+            '/tmp': 'rw,noexec,nosuid,nodev,size=128m',
+            '/var/tmp': 'rw,noexec,nosuid,nodev,size=64m',
+          },
           Binds: [`${hostMountPath}:/home/${username}:rw`],
           NetworkMode: SANDBOX_NETWORK,
           Dns: SANDBOX_DNS,
@@ -326,7 +331,8 @@ export class SshService {
       AttachStdout: true,
       AttachStderr: true,
       Tty: true,
-      User: username,
+      // 数値ユーザー名（例: "0"）による UID 誤認を防ぐため、entrypoint.sh と同じ固定 UID/GID を明示する
+      User: '70000:70000',
       WorkingDir: `/home/${username}`,
       Env: [LANG_ENV],
     });

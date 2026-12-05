@@ -36,24 +36,17 @@ if [ -n "$PUBLIC_KEY" ]; then
     chown -R "$USER_UID:$USER_UID" "$SSH_DIR"
 fi
 
-# ホームディレクトリの所有権を確保
-chown -R "$USER_UID:$USER_UID" "/home/$USERNAME" 2>/dev/null || true
+# ホームディレクトリの所有権を確保（-h でシンボリックリンク先をたどらない）
+chown -R -h "$USER_UID:$USER_UID" "/home/$USERNAME" 2>/dev/null || true
 
 # backend(ホストで動く Web のストレージ画面)も、このホームを読み書きできるようにする。
-# 所有者は上で USER_UID に付け直すので、backend の UID(BACKEND_UID、ホストの pi)には ACL で許可を与える。
-# 新しく作るファイルやフォルダにも引き継ぐよう、default ACL も付ける。コンテナの利用者(USER_UID)にも
-# 付けておくと、backend が Web から作ったフォルダにも、端末から入れる。
-# -P: 中のシンボリックリンクはたどらない(コンテナの中なので、たどってもホストには届かない)
+# 通常ファイルに default ACL を付けるとエラーになるため、アクセス ACL とディレクトリ用 default ACL を分けて付与する。
+# -P: 中のシンボリックリンクはたどらない
 BACKEND_UID=${BACKEND_UID:-1000}
 if command -v setfacl > /dev/null 2>&1; then
-    setfacl -R -P -m "u:${BACKEND_UID}:rwX,d:u:${BACKEND_UID}:rwX,u:${USER_UID}:rwX,d:u:${USER_UID}:rwX" \
-        "/home/$USERNAME" 2>/dev/null || true
+    setfacl -R -P -m "u:${BACKEND_UID}:rwX,u:${USER_UID}:rwX" "/home/$USERNAME" 2>/dev/null || true
+    find "/home/$USERNAME" -type d -exec setfacl -P -m "d:u:${BACKEND_UID}:rwX,d:u:${USER_UID}:rwX" {} + 2>/dev/null || true
 fi
 
-# SSHdの設定: rootログイン禁止・パスワード認証禁止
-sed -i 's/#PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
-sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-sed -i 's/PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-
-# メインコマンドを実行 (例: sshd -D)
+# メインコマンドを実行 (例: sleep infinity)
 exec "$@"
