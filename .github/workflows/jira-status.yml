@@ -1,0 +1,51 @@
+# チケットの状態: キーの入った PR が開いたら「進行中」、マージされたら「完了」にする
+name: jira-status
+
+on:
+  pull_request_target:
+    types: [opened, reopened, closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      keys:
+        description: チケットのキー（空白で区切って複数。例 KC-12）
+        required: true
+      status:
+        description: 動かす先
+        type: choice
+        options: [進行中, 完了]
+        default: 進行中
+      dry_run:
+        description: 動かさずに、動かせるかを表示するだけ
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  jira-status:
+    name: jira-status
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'closed' || github.event.pull_request.merged == true))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    concurrency:
+      group: jira-status-${{ github.event.pull_request.number || github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: チケットの状態を動かす
+        env:
+          JIRA_EVENT: ${{ github.event_name == 'pull_request_target' && (github.event.action == 'closed' && 'merged' || 'opened') || '' }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          JIRA_KEYS: ${{ inputs.keys }}
+          JIRA_STATUS: ${{ inputs.status }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: python3 .github/scripts/jira-status.py
