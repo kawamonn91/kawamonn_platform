@@ -46,7 +46,7 @@ export default function FilePreviewModal({ entry, onClose, onDownload }: FilePre
             try {
                 const data = await readFileBytes(entry.path);
                 if (cancelled) return;
-                if (entry.mime.startsWith('image/')) {
+                if (entry.mime.startsWith('image/') && entry.mime !== 'image/svg+xml') {
                     createdBlobUrl = URL.createObjectURL(new Blob([data], { type: entry.mime }));
                     setBlobUrl(createdBlobUrl);
                 } else if (entry.mime === 'application/pdf') {

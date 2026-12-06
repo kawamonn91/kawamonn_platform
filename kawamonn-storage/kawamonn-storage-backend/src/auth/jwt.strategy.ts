@@ -11,6 +11,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: getJwtSecret(),
+      algorithms: ['HS256'],
     });
   }
 
@@ -33,9 +34,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (
       !user ||
       user.status === 'deleted' ||
-      (typeof payload.iat === 'number' &&
-        user.password_last_set_at &&
-        payload.iat < Math.floor(user.password_last_set_at.getTime() / 1000))
+      (user.password_last_set_at &&
+        (typeof payload.iat !== 'number' ||
+          payload.iat < Math.floor(user.password_last_set_at.getTime() / 1000)))
     ) {
       throw new UnauthorizedException();
     }

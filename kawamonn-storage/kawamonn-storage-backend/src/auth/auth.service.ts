@@ -83,7 +83,7 @@ export class AuthService {
       role: 'user',
     };
     return {
-      token: this.jwtService.sign(payload),
+      token: this.jwtService.sign(payload, { expiresIn: '4h' }),
     };
   }
 
@@ -268,7 +268,7 @@ export class AuthService {
       role: user.role,
     };
     return {
-      token: this.jwtService.sign(payload),
+      token: this.jwtService.sign(payload, { expiresIn: '4h' }),
     };
   }
 
@@ -308,7 +308,7 @@ export class AuthService {
     });
 
     const user = await this.usersService.findByEmail(normalizedEmail);
-    if (!user) {
+    if (!user || user.status === 'deleted') {
       // Prevent user enumeration by returning a generic success message
       return {
         status: 'If an account exists, a password reset link has been sent.',
@@ -375,27 +375,37 @@ export class AuthService {
     if (
       !resetRecord ||
       resetRecord.used ||
-      resetRecord.expires_at < new Date()
+      resetRecord.expires_at < new Date() ||
+      resetRecord.user.status === 'deleted'
     ) {
       throw new BadRequestException('Invalid or expired reset token');
     }
 
     const hashedPassword = await hashPassword(new_password);
 
-    // Update user and mark token as used
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    // Atomically mark token as used before updating password to prevent TOCTOU replay
+    const consumed = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetRecord.id,
+          used: false,
+          expires_at: { gt: new Date() },
+        },
+        data: { used: true },
+      });
+      if (updated.count !== 1) return false;
+      await tx.user.update({
         where: { id: resetRecord.user_id },
         data: {
           password_hash: hashedPassword,
           password_last_set_at: new Date(),
         },
-      }),
-      this.prisma.passwordResetToken.update({
-        where: { id: resetRecord.id },
-        data: { used: true },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!consumed) {
+      throw new BadRequestException('Invalid or expired reset token');
+    }
 
     await this.prisma.auditLog.create({
       data: {

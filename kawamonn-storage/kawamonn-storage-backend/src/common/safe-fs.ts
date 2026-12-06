@@ -373,8 +373,13 @@ export function safeRename(root: string, fromRel: string, toRel: string): void {
  * relPath(省略時は root 全体)の中の普通のファイルの大きさの合計(バイト)。隠しファイルも含める。
  * リンクはたどらず、読めないフォルダは飛ばす。対象が無ければ 0、ファイルならその大きさ。
  */
+const MAX_USAGE_DEPTH = 64;
+const MAX_USAGE_ENTRIES = 100_000;
+
 export function safeUsage(root: string, relPath = ''): number {
-  const walk = (dirFd: number): number => {
+  let visited = 0;
+  const walk = (dirFd: number, depth: number): number => {
+    if (depth > MAX_USAGE_DEPTH || visited >= MAX_USAGE_ENTRIES) return 0;
     let total = 0;
     let names: string[];
     try {
@@ -383,6 +388,7 @@ export function safeUsage(root: string, relPath = ''): number {
       return 0;
     }
     for (const name of names) {
+      if (++visited > MAX_USAGE_ENTRIES) break;
       let st: fs.Stats;
       try {
         st = fs.lstatSync(fdPath(dirFd, name));
@@ -399,7 +405,7 @@ export function safeUsage(root: string, relPath = ''): number {
           continue;
         }
         try {
-          total += walk(fd);
+          total += walk(fd, depth + 1);
         } finally {
           fs.closeSync(fd);
         }
@@ -416,7 +422,7 @@ export function safeUsage(root: string, relPath = ''): number {
     if (st.type !== 'dir') return 0;
   }
   try {
-    return withDir(root, dirs, false, relPath, walk);
+    return withDir(root, dirs, false, relPath, (fd) => walk(fd, 0));
   } catch (e) {
     if (errno(e) === 'ENOENT') return 0;
     throw e;
