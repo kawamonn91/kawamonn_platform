@@ -81,7 +81,15 @@ export class SshService {
           CpuPeriod: 100000,
           PidsLimit: PIDS_LIMIT,
           SecurityOpt: ['no-new-privileges:true'],
-          CapDrop: ['NET_RAW', 'SYS_ADMIN', 'SYS_PTRACE', 'MKNOD', 'AUDIT_WRITE', 'SETFCAP', 'NET_BIND_SERVICE'],
+          CapDrop: [
+            'NET_RAW',
+            'SYS_ADMIN',
+            'SYS_PTRACE',
+            'MKNOD',
+            'AUDIT_WRITE',
+            'SETFCAP',
+            'NET_BIND_SERVICE',
+          ],
           Tmpfs: {
             '/tmp': 'rw,noexec,nosuid,nodev,size=128m',
             '/var/tmp': 'rw,noexec,nosuid,nodev,size=64m',

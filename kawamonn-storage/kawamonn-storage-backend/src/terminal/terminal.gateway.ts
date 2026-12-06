@@ -92,7 +92,8 @@ export class TerminalGateway
         user.status === 'deleted' ||
         (user.password_last_set_at &&
           (typeof payload.iat !== 'number' ||
-            payload.iat < Math.floor(user.password_last_set_at.getTime() / 1000)))
+            payload.iat <
+              Math.floor(user.password_last_set_at.getTime() / 1000)))
       ) {
         this.logger.warn(
           `[${client.id}] 接続拒否: ユーザーが存在しないか失効済み`,
