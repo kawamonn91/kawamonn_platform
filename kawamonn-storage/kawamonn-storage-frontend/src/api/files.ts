@@ -42,8 +42,9 @@ export function isEditableFile(name: string, mime = ''): boolean {
     return EDITABLE_EXTS.has(ext);
 }
 
-/** 画面の中で見られるファイルか(画像と PDF) */
+/** 画面の中で見られるファイルか(SVG を除く画像と PDF。SVG は同一オリジン XSS を防ぐため除外) */
 export function isPreviewable(mime: string): boolean {
+    if (mime === 'image/svg+xml') return false;
     return mime.startsWith('image/') || mime === 'application/pdf';
 }
 

@@ -23,7 +23,8 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         const hadSession = !!localStorage.getItem('token');
-        if (axios.isAxiosError(error) && error.response?.status === 401 && hadSession) {
+        const reqUrl = axios.isAxiosError(error) ? (error.config?.url ?? '') : '';
+        if (axios.isAxiosError(error) && error.response?.status === 401 && hadSession && !reqUrl.includes('/auth/')) {
             const wasAdmin = localStorage.getItem('role') === 'admin';
             localStorage.clear();
             window.location.href = wasAdmin ? '/admin/login' : '/login';

@@ -70,6 +70,7 @@ export function useFileBrowser(options: UseFileBrowserOptions = {}) {
     const [fileModalOpened, setFileModalOpened] = useState(false);
 
     const latestList = useRef(createLatestTracker());
+    const latestEditor = useRef(createLatestTracker());
     const onAfterRefreshRef = useRef(onAfterRefresh);
     onAfterRefreshRef.current = onAfterRefresh;
     const onErrorRef = useRef(onError);
@@ -236,6 +237,7 @@ export function useFileBrowser(options: UseFileBrowserOptions = {}) {
 
     const openEditor = useCallback(
         async (path: string) => {
+            const id = latestEditor.current.next();
             setEditorPath(path);
             setEditorContent('');
             setEditorIsNew(false);
@@ -244,20 +246,23 @@ export function useFileBrowser(options: UseFileBrowserOptions = {}) {
                 const text = retryReads
                     ? await fetchWithRetry(() => readFileText(path))
                     : await readFileText(path);
+                if (!latestEditor.current.isLatest(id)) return;
                 setEditorContent(text);
             } catch (e) {
+                if (!latestEditor.current.isLatest(id)) return;
                 onErrorRef.current?.(
                     getErrorMessage(e, 'ファイルの読み込みに失敗しました'),
                 );
                 setEditorPath(null);
             } finally {
-                setEditorLoading(false);
+                if (latestEditor.current.isLatest(id)) setEditorLoading(false);
             }
         },
         [retryReads],
     );
 
     const openNewEditor = useCallback((path: string, isNew = true) => {
+        latestEditor.current.next();
         setEditorPath(path);
         setEditorContent('');
         setEditorIsNew(isNew);
@@ -265,6 +270,7 @@ export function useFileBrowser(options: UseFileBrowserOptions = {}) {
     }, []);
 
     const closeEditor = useCallback(() => {
+        latestEditor.current.next();
         setEditorPath(null);
     }, []);
 

@@ -64,9 +64,7 @@ export class TerminalGateway
 
   private async authenticate(client: Socket): Promise<void> {
     try {
-      const token =
-        (client.handshake.auth?.token as string) ||
-        (client.handshake.query?.token as string);
+      const token = client.handshake.auth?.token as string | undefined;
 
       if (!token) {
         this.logger.warn(`[${client.id}] 接続拒否: JWTトークンなし`);
@@ -75,7 +73,7 @@ export class TerminalGateway
         return;
       }
 
-      const payload = this.jwtService.verify(token);
+      const payload = this.jwtService.verify(token, { algorithms: ['HS256'] });
 
       // トークンの署名・期限が有効でも、対象ユーザーが DB から削除/失効している
       // 場合は接続を拒否する(HTTP 側の JwtStrategy と同じ扱いに揃える)。
@@ -92,9 +90,10 @@ export class TerminalGateway
       if (
         !user ||
         user.status === 'deleted' ||
-        (typeof payload.iat === 'number' &&
-          user.password_last_set_at &&
-          payload.iat < Math.floor(user.password_last_set_at.getTime() / 1000))
+        (user.password_last_set_at &&
+          (typeof payload.iat !== 'number' ||
+            payload.iat <
+              Math.floor(user.password_last_set_at.getTime() / 1000)))
       ) {
         this.logger.warn(
           `[${client.id}] 接続拒否: ユーザーが存在しないか失効済み`,
@@ -225,6 +224,8 @@ export class TerminalGateway
       stream.on('error', (err) => {
         this.logger.error(`[${client.id}] stream error: ${err.message}`);
         client.emit('output', '\r\n[Stream error]\r\n');
+        this.endSession(client.id);
+        client.emit('session_ended');
       });
 
       this.logger.log(

@@ -55,9 +55,10 @@ describe('isEditableFile', () => {
 });
 
 describe('isPreviewable', () => {
-    it('画像と PDF だけ', () => {
+    it('SVG を除く画像と PDF だけ', () => {
         expect(isPreviewable('image/png')).toBe(true);
         expect(isPreviewable('application/pdf')).toBe(true);
+        expect(isPreviewable('image/svg+xml')).toBe(false);
         expect(isPreviewable('text/plain')).toBe(false);
     });
 });
